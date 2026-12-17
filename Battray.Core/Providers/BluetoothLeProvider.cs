@@ -7,25 +7,23 @@ namespace Battray.Providers;
 /// que o próprio Windows já guarda no nó do dispositivo (BTHLE\DEV_xxxx):
 ///   {104EA319-6EE2-4701-BD47-8DDBF425BBE5}, 2  = nível (byte, 0-100)
 ///   {83DA6326-97A6-4088-9453-A1923F573B29}, 15 = conectado agora
-///   {104EA319-6EE2-4701-BD47-8DDBF425BBE5}, 3  = carregando (o Rapoo preenche; o RK100 não)
+///   {104EA319-6EE2-4701-BD47-8DDBF425BBE5}, 3  = visto como True com nível 0 no Rapoo logo ao
+///                                                 conectar no cabo; trato como "nível indisponível"
 /// Só leitura de propriedades: nada é enviado ao dispositivo. Serve para qualquer
 /// teclado/mouse em modo Bluetooth (testado com RK100-5.0 e Rapoo MT760 Pro).
 ///
-/// Quem não preenche o sinal de carga (RK100) fica com status desconhecido: o nível dele
-/// oscila para cima e para baixo, então deduzir carga pela variação dá falso "carregando".
-/// Enquanto carrega, o firmware mente o nível (Rapoo 0%, RK100 100%); por isso, quando o
-/// Windows informa carga, a porcentagem é omitida.
+/// O Windows não expõe se o aparelho está carregando: ligando e desligando o carregador,
+/// só o nível mudou (oscilando ±1). Por isso o status é sempre desconhecido. Em carga o
+/// firmware também mostra níveis falsos (Rapoo 0%, RK100 100%).
 /// </summary>
 public sealed class BluetoothLeProvider : IBatteryProvider
 {
     private static readonly Guid BatteryFmtid = new("104EA319-6EE2-4701-BD47-8DDBF425BBE5");
-    private static readonly Guid ChargingFmtid = BatteryFmtid;
+    private static readonly Guid InvalidFmtid = BatteryFmtid;
     private static readonly Guid ConnFmtid = new("83DA6326-97A6-4088-9453-A1923F573B29");
     private static readonly Guid NameFmtid = new("A45C254E-DF1C-4EFD-8020-67D146A850E0");
 
     private readonly string _namePrefix;
-    private int? _lastKnownPercent; // último nível lido fora da carga
-
     /// <param name="name">Nome mostrado na bandeja.</param>
     /// <param name="namePrefix">Início do nome Bluetooth do dispositivo (ex.: "RK100", "Rapoo").</param>
     public BluetoothLeProvider(string name, string namePrefix, DeviceKind kind)
@@ -41,18 +39,7 @@ public sealed class BluetoothLeProvider : IBatteryProvider
     /// <summary>Pareado no Windows (mesmo desconectado agora).</summary>
     public bool IsPresent() => FindNodes().Any();
 
-    public BatteryReading? ReadBattery()
-    {
-        var reading = Read();
-        if (reading is null) return null;
-
-        if (reading.Status == ChargeStatus.Charging)
-            return new BatteryReading(Name, null, ChargeStatus.Charging,
-                _lastKnownPercent is int known ? $"último nível: {known}%" : "nível indisponível");
-
-        _lastKnownPercent = reading.Percent;
-        return reading;
-    }
+    public BatteryReading? ReadBattery() => Read();
 
     private IEnumerable<(uint Node, string DevName)> FindNodes()
     {
@@ -74,8 +61,10 @@ public sealed class BluetoothLeProvider : IBatteryProvider
             if (GetByte(node, ConnFmtid, 15, DevPropTypeBoolean) is not (not 0)) continue;
 
             if (GetByte(node, BatteryFmtid, 2, DevPropTypeByte) is not byte pct || pct > 100) continue;
-            bool charging = GetByte(node, ChargingFmtid, 3, DevPropTypeBoolean) is not (0 or null);
-            return new BatteryReading(Name, pct, charging ? ChargeStatus.Charging : ChargeStatus.Unknown, devName);
+            bool invalid = GetByte(node, InvalidFmtid, 3, DevPropTypeBoolean) is not (0 or null);
+            return invalid
+                ? new BatteryReading(Name, null, ChargeStatus.Unknown, "nível indisponível")
+                : new BatteryReading(Name, pct, ChargeStatus.Unknown, devName);
         }
         return null;
     }

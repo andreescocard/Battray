@@ -54,7 +54,7 @@ Pareie o aparelho no Windows e crie `%APPDATA%\Battray\devices.json` com o iníc
 ]
 ```
 
-O ícone só aparece para dispositivos presentes no PC. O Bluetooth não informa carga por padrão: só aparece "carregando" nos aparelhos que avisam o Windows (testado: Rapoo), e nos demais (RK100) o status fica desconhecido. Enquanto carregam, o firmware costuma mostrar um nível falso (Rapoo 0%, RK100 100%); quando o Windows informa que está carregando, o Battray esconde a porcentagem.
+O ícone só aparece para dispositivos presentes no PC. O Windows não informa se um aparelho Bluetooth está carregando, então o Battray só mostra o nível, com as cores por faixa (sem verde). Em carga o firmware costuma mostrar um nível falso (Rapoo 0%, RK100 100%): quando o Windows marca o nível como inválido, o ícone fica cinza com "nível indisponível".
 
 ## Compilar
 
