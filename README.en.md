@@ -41,8 +41,22 @@ AULA F75: 88% (descarregando)
 | Logitech PRO X Superlight 2 | LIGHTSPEED receiver | `046D:C547` |
 | Logitech PRO X Superlight 2 | USB cable | `046D:C094` |
 | AULA F75 | 2.4 GHz dongle | `3554:FA09` |
+| Any Bluetooth LE keyboard/mouse with a battery service (tested: Royal Kludge RK100, Rapoo MT760 Pro) | Bluetooth | declared in `devices.json` (see below) |
 
 The F75 is only read with its switch set to **2.4 GHz**. Bluetooth and wired modes are not supported. Other models from the same brands have not been tested.
+
+### Bluetooth devices
+
+Pair the device in Windows and create `%APPDATA%\Battray\devices.json` with the start of the name shown in Settings › Bluetooth:
+
+```json
+[
+  { "name": "RK100", "bluetoothName": "RK100", "kind": "keyboard" },
+  { "name": "My mouse", "bluetoothName": "Rapoo", "kind": "mouse" }
+]
+```
+
+An icon only appears for devices present on the PC. Bluetooth does not report charging: some devices tell Windows they are charging (Rapoo), and for the others Battray infers it from the level rising. While charging, many firmwares show a false level (Rapoo 0%, RK100 100%), so when Battray knows the device is charging it hides the percentage.
 
 ## Build
 

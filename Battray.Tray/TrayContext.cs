@@ -27,7 +27,16 @@ internal sealed class TrayContext : ApplicationContext
         "Verde: carregando\n" +
         "Cinza: sem leitura";
 
-    private readonly List<(IBatteryProvider Provider, DeviceKind Kind, NotifyIcon Icon)> _items = [];
+    // Um item por dispositivo conhecido; o ícone só existe enquanto o dispositivo estiver presente.
+    private sealed class Entry(IBatteryProvider provider)
+    {
+        public IBatteryProvider Provider { get; } = provider;
+        public NotifyIcon? Icon { get; set; }
+    }
+
+    private readonly List<Entry> _items = [];
+    private readonly ContextMenuStrip _menu = new();
+    private readonly NotifyIcon _idleIcon; // aparece só quando nenhum dispositivo está presente
     private readonly ToolStripMenuItem _lastRead = new("Última leitura: --") { Enabled = false };
     private readonly System.Windows.Forms.Timer _timer;
     private readonly System.Windows.Forms.Timer _retryTimer;
@@ -37,7 +46,7 @@ internal sealed class TrayContext : ApplicationContext
 
     public TrayContext()
     {
-        var menu = new ContextMenuStrip();
+        var menu = _menu;
         menu.Items.Add(_lastRead);
         menu.Items.Add("Atualizar agora", null, (_, _) => RefreshNow());
         var autoStart = new ToolStripMenuItem("Iniciar com o Windows") { Checked = AutoStart.IsEnabled, CheckOnClick = true };
@@ -46,24 +55,16 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Sair", null, (_, _) => ExitThread());
 
-        // Ordem de criação = ordem na bandeja (mouse à esquerda, teclado à direita).
-        (IBatteryProvider, DeviceKind)[] devices =
-        [
-            (new LogitechProvider(), DeviceKind.Mouse),
-            (new AulaProvider(), DeviceKind.Keyboard),
-        ];
-        foreach (var (p, kind) in devices)
+        foreach (var p in DeviceCatalog.Load()) _items.Add(new Entry(p));
+
+        _idleIcon = new NotifyIcon
         {
-            var icon = new NotifyIcon
-            {
-                Icon = DeviceIcons.Render(null, kind, Style),
-                Text = $"{p.Name}: lendo…\n{Legend}",
-                ContextMenuStrip = menu,
-                Visible = true,
-            };
-            icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) RefreshNow(); };
-            _items.Add((p, kind, icon));
-        }
+            Icon = DeviceIcons.Render(null, DeviceKind.Mouse, Style),
+            Text = $"Battray: nenhum dispositivo encontrado\nConfig: {DeviceCatalog.ConfigPath}",
+            ContextMenuStrip = menu,
+            Visible = false,
+        };
+        _idleIcon.Text = _idleIcon.Text.Length > 127 ? _idleIcon.Text[..127] : _idleIcon.Text;
 
         _timer = new System.Windows.Forms.Timer { Interval = (int)Interval.TotalMilliseconds };
         _timer.Tick += (_, _) => RefreshAll();
@@ -92,10 +93,12 @@ internal sealed class TrayContext : ApplicationContext
         _retryTimer.Stop();
         try
         {
+            if (!onlyMissing) await SyncIcons();
+
             // Dispositivos em paralelo: um lento não segura o ícone do outro.
             await Task.WhenAll(_items
-                .Where(i => !onlyMissing || _missing.Contains(i.Icon))
-                .Select(i => RefreshOne(i.Provider, i.Kind, i.Icon)));
+                .Where(i => i.Icon is not null && (!onlyMissing || _missing.Contains(i.Icon)))
+                .Select(i => RefreshOne(i.Provider, i.Icon!)));
             _lastRead.Text = $"Última leitura: {DateTime.Now:HH:mm}";
         }
         finally { _busy = false; }
@@ -104,7 +107,47 @@ internal sealed class TrayContext : ApplicationContext
         else if (_retriesLeft-- > 0) _retryTimer.Start();
     }
 
-    private async Task RefreshOne(IBatteryProvider provider, DeviceKind kind, NotifyIcon icon)
+    /// <summary>Cria o ícone de quem passou a estar presente e remove o de quem sumiu.</summary>
+    private async Task SyncIcons()
+    {
+        var present = await Task.Run(() => _items.Select(i =>
+        {
+            try { return i.Provider.IsPresent(); } catch { return false; }
+        }).ToArray());
+
+        for (int n = 0; n < _items.Count; n++)
+        {
+            var item = _items[n];
+            if (present[n] && item.Icon is null)
+            {
+                var icon = new NotifyIcon
+                {
+                    Icon = DeviceIcons.Render(null, item.Provider.Kind, Style),
+                    Text = $"{item.Provider.Name}: lendo…\n{Legend}",
+                    ContextMenuStrip = _menu,
+                    Visible = true,
+                };
+                icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) RefreshNow(); };
+                item.Icon = icon;
+            }
+            else if (!present[n] && item.Icon is not null)
+            {
+                RemoveIcon(item.Icon);
+                _missing.Remove(item.Icon);
+                item.Icon = null;
+            }
+        }
+        _idleIcon.Visible = _items.All(i => i.Icon is null);
+    }
+
+    private static void RemoveIcon(NotifyIcon icon)
+    {
+        icon.Visible = false; // remove da bandeja na hora, sem "ícone fantasma"
+        icon.Icon?.Dispose();
+        icon.Dispose();
+    }
+
+    private async Task RefreshOne(IBatteryProvider provider, NotifyIcon icon)
     {
         // A leitura HID pode levar alguns segundos: fora da thread da UI.
         BatteryReading? r;
@@ -113,19 +156,20 @@ internal sealed class TrayContext : ApplicationContext
 
         if (r is null) _missing.Add(icon);
         else _missing.Remove(icon);
-        Show(icon, provider, kind, r);
+        Show(icon, provider, r);
     }
 
-    private static void Show(NotifyIcon icon, IBatteryProvider provider, DeviceKind kind, BatteryReading? r)
+    private static void Show(NotifyIcon icon, IBatteryProvider provider, BatteryReading? r)
     {
         var old = icon.Icon;
-        icon.Icon = DeviceIcons.Render(r, kind, Style);
+        icon.Icon = DeviceIcons.Render(r, provider.Kind, Style);
         old?.Dispose();
 
         string line = r switch
         {
             null => "sem resposta",
             { Percent: int p } => $"{p}% {StatusText(r.Status)}",
+            { Status: ChargeStatus.Charging } => r.Detail is null ? "carregando" : $"carregando ({r.Detail})",
             _ => r.Detail ?? "sem leitura",
         };
         string tip = $"{provider.Name}: {line}\n{Legend}";
@@ -148,12 +192,9 @@ internal sealed class TrayContext : ApplicationContext
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         _timer.Stop();
         _retryTimer.Stop();
-        foreach (var (_, _, icon) in _items)
-        {
-            icon.Visible = false; // remove da bandeja na hora, sem "ícone fantasma"
-            icon.Icon?.Dispose();
-            icon.Dispose();
-        }
+        foreach (var item in _items)
+            if (item.Icon is not null) RemoveIcon(item.Icon);
+        RemoveIcon(_idleIcon);
         base.ExitThreadCore();
     }
 }

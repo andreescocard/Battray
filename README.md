@@ -39,8 +39,22 @@ AULA F75: 88% (descarregando)
 | Logitech PRO X Superlight 2 | receptor LIGHTSPEED | `046D:C547` |
 | Logitech PRO X Superlight 2 | cabo USB | `046D:C094` |
 | AULA F75 | dongle 2.4 GHz | `3554:FA09` |
+| Qualquer teclado/mouse Bluetooth LE com serviço de bateria (testado: Royal Kludge RK100, Rapoo MT760 Pro) | Bluetooth | declarado em `devices.json` (veja abaixo) |
 
 O F75 só é lido com a chave em **2.4 GHz**. Os modos Bluetooth e cabo não são suportados. Outros modelos das mesmas marcas não foram testados.
+
+### Dispositivos Bluetooth
+
+Pareie o aparelho no Windows e crie `%APPDATA%\Battray\devices.json` com o início do nome que aparece em Configurações › Bluetooth:
+
+```json
+[
+  { "name": "RK100", "bluetoothName": "RK100", "kind": "keyboard" },
+  { "name": "Meu mouse", "bluetoothName": "Rapoo", "kind": "mouse" }
+]
+```
+
+O ícone só aparece para dispositivos presentes no PC. O Bluetooth não informa carga: alguns aparelhos informam carregando ao Windows (Rapoo) e, nos outros, o Battray deduz pela subida do nível. Enquanto carregam, vários firmwares mostram um nível falso (Rapoo 0%, RK100 100%), então o Battray esconde a porcentagem nesse caso quando sabe que está carregando.
 
 ## Compilar
 
