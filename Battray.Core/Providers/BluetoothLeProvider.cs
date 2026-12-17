@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace Battray.Providers;
 
@@ -7,14 +7,14 @@ namespace Battray.Providers;
 /// que o próprio Windows já guarda no nó do dispositivo (BTHLE\DEV_xxxx):
 ///   {104EA319-6EE2-4701-BD47-8DDBF425BBE5}, 2  = nível (byte, 0-100)
 ///   {83DA6326-97A6-4088-9453-A1923F573B29}, 15 = conectado agora
-/// Só leitura de propriedades: nada é enviado ao dispositivo. Serve para qualquer
-/// teclado/mouse em modo Bluetooth (testado com RK100-5.0).
-///
 ///   {104EA319-6EE2-4701-BD47-8DDBF425BBE5}, 3  = carregando (o Rapoo preenche; o RK100 não)
+/// Só leitura de propriedades: nada é enviado ao dispositivo. Serve para qualquer
+/// teclado/mouse em modo Bluetooth (testado com RK100-5.0 e Rapoo MT760 Pro).
 ///
-/// Sem esse sinal (RK100), o status é inferido entre leituras: nível que sobe =
-/// carregando, nível que desce = descarregando, 100% sem queda anterior = carga completa.
-/// Enquanto carrega, os dois firmwares mentem o nível (Rapoo 0%, RK100 100%).
+/// Quem não preenche o sinal de carga (RK100) fica com status desconhecido: o nível dele
+/// oscila para cima e para baixo, então deduzir carga pela variação dá falso "carregando".
+/// Enquanto carrega, o firmware mente o nível (Rapoo 0%, RK100 100%); por isso, quando o
+/// Windows informa carga, a porcentagem é omitida.
 /// </summary>
 public sealed class BluetoothLeProvider : IBatteryProvider
 {
@@ -24,9 +24,7 @@ public sealed class BluetoothLeProvider : IBatteryProvider
     private static readonly Guid NameFmtid = new("A45C254E-DF1C-4EFD-8020-67D146A850E0");
 
     private readonly string _namePrefix;
-    private int? _lastPercent;
-    private int? _lastKnownPercent; // último nível confiável (lido fora do cabo)
-    private ChargeStatus _status = ChargeStatus.Unknown;
+    private int? _lastKnownPercent; // último nível lido fora da carga
 
     /// <param name="name">Nome mostrado na bandeja.</param>
     /// <param name="namePrefix">Início do nome Bluetooth do dispositivo (ex.: "RK100", "Rapoo").</param>
@@ -46,34 +44,14 @@ public sealed class BluetoothLeProvider : IBatteryProvider
     public BatteryReading? ReadBattery()
     {
         var reading = Read();
-        if (reading is null)
-        {
-            // Dispositivo ausente: o histórico deixa de valer.
-            _lastPercent = null;
-            _status = ChargeStatus.Unknown;
-            return null;
-        }
+        if (reading is null) return null;
 
         if (reading.Status == ChargeStatus.Charging)
-        {
-            // O nível lido no cabo não é confiável: mostra só "carregando".
-            _lastPercent = null;
-            _status = ChargeStatus.Charging;
             return new BatteryReading(Name, null, ChargeStatus.Charging,
                 _lastKnownPercent is int known ? $"último nível: {known}%" : "nível indisponível");
-        }
 
-        int pct = reading.Percent!.Value;
-        if (_lastPercent is int last)
-        {
-            if (pct > last) _status = ChargeStatus.Charging;
-            else if (pct < last) _status = ChargeStatus.Discharging;
-        }
-        if (pct >= 100 && _status != ChargeStatus.Discharging) _status = ChargeStatus.Full;
-        else if (pct < 100 && _status == ChargeStatus.Full) _status = ChargeStatus.Unknown;
-        _lastPercent = pct;
-        if (_status != ChargeStatus.Full || pct < 100) _lastKnownPercent = pct;
-        return reading with { Status = _status };
+        _lastKnownPercent = reading.Percent;
+        return reading;
     }
 
     private IEnumerable<(uint Node, string DevName)> FindNodes()

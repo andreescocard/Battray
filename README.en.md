@@ -1,4 +1,4 @@
-<img src="docs/img/logo.png" width="96" alt="Battray icon">
+﻿<img src="docs/img/logo.png" width="96" alt="Battray icon">
 
 # Battray
 
@@ -56,7 +56,7 @@ Pair the device in Windows and create `%APPDATA%\Battray\devices.json` with the 
 ]
 ```
 
-An icon only appears for devices present on the PC. Bluetooth does not report charging: some devices tell Windows they are charging (Rapoo), and for the others Battray infers it from the level rising. While charging, many firmwares show a false level (Rapoo 0%, RK100 100%), so when Battray knows the device is charging it hides the percentage.
+An icon only appears for devices present on the PC. Bluetooth does not report charging by default: "charging" only shows for devices that tell Windows so (tested: Rapoo); for the others (RK100) the status stays unknown. While charging, the firmware often shows a false level (Rapoo 0%, RK100 100%); when Windows says the device is charging, Battray hides the percentage.
 
 ## Build
 
